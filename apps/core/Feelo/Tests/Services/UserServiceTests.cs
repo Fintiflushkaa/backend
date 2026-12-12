@@ -68,41 +68,12 @@ public class UserServiceTests
         result.Value.Should().BeEquivalentTo(_user);
     }
 
-    private SubmitSurveyCommand CreateSurvey() => new(_user.Id,
-        new SleepSchedule(new TimeOnly(23, 0), new TimeOnly(7, 0)),
-        new SleepSchedule(new TimeOnly(0, 0), new TimeOnly(9, 0)), TimeSpan.FromHours(8),
-        new TimeOnly(7, 0), AlarmUsage.Sometimes, PeakPreference.Morning, PeakPreference.AroundNoon,
-        PeakPreference.Afternoon, PeakPreference.Evening, PeakPreference.NoDifference, DipPreference.From14To16);
-
-    [Test]
-    public async Task Should_update_name_and_survey_together()
-    {
-        _dbContext.Users.Add(_user);
-        await _dbContext.SaveChangesAsync();
-        var survey = CreateSurvey();
-        var before = DateTimeOffset.UtcNow;
-
-        var result = await _userService.UpdateProfile(new UpdateProfileCommand(_user.Id, "Новое имя", survey));
-
-        result.IsSuccess.Should().BeTrue();
-        _dbContext.ChangeTracker.Clear();
-        var saved = await _dbContext.Users.SingleAsync();
-        saved.Name.Should().Be("Новое имя");
-        saved.SleepProfile.Should().Be(new SleepProfile(survey.WorkDaySleepSchedule, survey.FreeDaySleepSchedule,
-            survey.DesiredSleepDuration, survey.AlarmUsage, survey.RequiredWakeTime));
-        saved.RhythmPreferences.Should().Be(new RhythmPreferences(survey.GeneralPeak, survey.MentalPeak,
-            survey.PhysicalPeak, survey.SocialPeak, survey.RoutinePeak, survey.AfternoonDip));
-        saved.Email.Should().Be(_user.Email);
-        saved.PasswordHash.Should().Be(_user.PasswordHash);
-        saved.OnboardingCompletedAt.Should().NotBeNull();
-        saved.OnboardingCompletedAt!.Value.Should().BeOnOrAfter(before).And.BeOnOrBefore(DateTimeOffset.UtcNow);
-    }
-
     [TestCase(null)]
     [TestCase("Новое имя")]
-    public async Task Should_preserve_survey_when_it_is_not_provided(string? name)
+    public async Task Should_update_only_name_and_preserve_other_profile_fields(string? name)
     {
-        var sleep = new SleepProfile(CreateSurvey().WorkDaySleepSchedule, CreateSurvey().FreeDaySleepSchedule,
+        var sleep = new SleepProfile(new SleepSchedule(new TimeOnly(23, 0), new TimeOnly(7, 0)),
+            new SleepSchedule(new TimeOnly(0, 0), new TimeOnly(9, 0)),
             TimeSpan.FromHours(6), AlarmUsage.None, null);
         var preferences = new RhythmPreferences(PeakPreference.Night, PeakPreference.Night, PeakPreference.Night,
             PeakPreference.Night, PeakPreference.Night, DipPreference.NoNoticeableDip);
@@ -118,27 +89,11 @@ public class UserServiceTests
         _dbContext.ChangeTracker.Clear();
         var saved = await _dbContext.Users.SingleAsync();
         saved.Name.Should().Be(name ?? originalName);
+        saved.Email.Should().Be(_user.Email);
+        saved.PasswordHash.Should().Be(_user.PasswordHash);
         saved.SleepProfile.Should().Be(sleep);
         saved.RhythmPreferences.Should().Be(preferences);
         saved.OnboardingCompletedAt.Should().Be(onboardingCompletedAt);
-    }
-
-    [Test]
-    public async Task Should_update_survey_without_changing_name()
-    {
-        _dbContext.Users.Add(_user);
-        await _dbContext.SaveChangesAsync();
-        var originalName = _user.Name;
-        var survey = CreateSurvey();
-
-        var result = await _userService.UpdateProfile(new UpdateProfileCommand(_user.Id, Survey: survey));
-
-        result.IsSuccess.Should().BeTrue();
-        _dbContext.ChangeTracker.Clear();
-        var saved = await _dbContext.Users.SingleAsync();
-        saved.Name.Should().Be(originalName);
-        saved.SleepProfile!.WorkDays.Should().Be(survey.WorkDaySleepSchedule);
-        saved.RhythmPreferences!.GeneralPeak.Should().Be(survey.GeneralPeak);
     }
 
     [Test]
@@ -159,7 +114,7 @@ public class UserServiceTests
         await _dbContext.SaveChangesAsync();
         var originalName = _user.Name;
 
-        var result = await _userService.UpdateProfile(new UpdateProfileCommand(_user.Id, name, CreateSurvey()));
+        var result = await _userService.UpdateProfile(new UpdateProfileCommand(_user.Id, name));
 
         result.IsFailed.Should().BeTrue();
         _dbContext.ChangeTracker.Clear();
@@ -167,21 +122,6 @@ public class UserServiceTests
         saved.Name.Should().Be(originalName);
         saved.SleepProfile.Should().BeNull();
         saved.OnboardingCompletedAt.Should().BeNull();
-    }
-
-    [Test]
-    public async Task Should_reject_invalid_survey_without_changing_name()
-    {
-        _dbContext.Users.Add(_user);
-        await _dbContext.SaveChangesAsync();
-        var command = new UpdateProfileCommand(_user.Id, "Новое имя",
-            CreateSurvey() with { DesiredSleepDuration = TimeSpan.Zero });
-
-        var result = await _userService.UpdateProfile(command);
-
-        result.IsFailed.Should().BeTrue();
-        _dbContext.ChangeTracker.Clear();
-        (await _dbContext.Users.SingleAsync()).Name.Should().Be(_user.Name);
     }
 
     [Test]
@@ -220,21 +160,13 @@ public class UserServiceTests
     [Test]
     public void Should_map_profile_update_to_command_with_authenticated_user_id()
     {
-        var survey = new API.Dto.SurveyAnswerDto(
-            new SleepScheduleDto(new TimeOnly(23, 0), new TimeOnly(7, 0)),
-            new SleepScheduleDto(new TimeOnly(0, 0), new TimeOnly(9, 0)), TimeSpan.FromHours(8),
-            new TimeOnly(7, 0), API.Dto.User.AlarmUsage.Always,
-            API.Dto.User.PeakPreference.Morning, API.Dto.User.PeakPreference.AroundNoon,
-            API.Dto.User.PeakPreference.Afternoon, API.Dto.User.PeakPreference.Evening,
-            API.Dto.User.PeakPreference.NoDifference, API.Dto.User.DipPreference.From14To16);
-        var dto = new UpdateProfileDto("Имя", survey);
+        var dto = new UpdateProfileDto("Имя");
         var mapper = new ApiMapper();
 
         var command = mapper.Map(dto, _user.Id);
 
         command.UserId.Should().Be(_user.Id);
         command.Name.Should().Be(dto.Name);
-        command.Survey.Should().BeEquivalentTo(mapper.Map(survey, _user.Id));
         mapper.Map(new UpdateProfileDto(), _user.Id).Should()
             .Be(new UpdateProfileCommand(_user.Id));
     }
