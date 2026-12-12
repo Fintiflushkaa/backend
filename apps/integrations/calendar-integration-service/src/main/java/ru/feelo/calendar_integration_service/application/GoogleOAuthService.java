@@ -12,19 +12,21 @@ import ru.feelo.calendar_integration_service.infrastructure.google.GoogleOAuthCl
 import ru.feelo.calendar_integration_service.infrastructure.google.GoogleTokenEncryptor;
 import ru.feelo.calendar_integration_service.infrastructure.persistence.GoogleOAuthCredentialEntity;
 import ru.feelo.calendar_integration_service.infrastructure.persistence.GoogleOAuthCredentialRepository;
+import ru.feelo.calendar_integration_service.infrastructure.persistence.GoogleOAuthStateEntity;
+import ru.feelo.calendar_integration_service.infrastructure.persistence.GoogleOAuthStateRepository;
 
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.Base64;
-import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public class GoogleOAuthService {
 
     private final GoogleOAuthClient googleOAuthClient;
     private final GoogleOAuthCredentialRepository credentialRepository;
+    private final GoogleOAuthStateRepository stateRepository;
+    private final GoogleOAuthStateService stateService;
 
     @Value("${google.oauth.client-id}")
     private String clientId;
@@ -39,18 +41,24 @@ public class GoogleOAuthService {
 
     private final SecureRandom secureRandom = new SecureRandom();
 
-    private final Map<String, UUID> authorizationStates = new ConcurrentHashMap<>();
+    @Value("${google.oauth.state-ttl-seconds:600}")
+    private long stateTtlSeconds;
 
     public GoogleOAuthService(
             GoogleOAuthClient googleOAuthClient,
             GoogleOAuthCredentialRepository credentialRepository,
-            GoogleTokenEncryptor tokenEncryptor) {
+            GoogleOAuthStateRepository stateRepository,
+            GoogleTokenEncryptor tokenEncryptor,
+            GoogleOAuthStateService stateService) {
 
         this.googleOAuthClient = googleOAuthClient;
         this.credentialRepository = credentialRepository;
+        this.stateRepository = stateRepository;
         this.tokenEncryptor = tokenEncryptor;
+        this.stateService = stateService;
     }
 
+    @Transactional
     public String generateAuthorizationUrl(UUID userId) {
         byte[] randomBytes = new byte[32];
         secureRandom.nextBytes(randomBytes);
@@ -59,7 +67,9 @@ public class GoogleOAuthService {
                 .withoutPadding()
                 .encodeToString(randomBytes);
 
-        authorizationStates.put(state, userId);
+        stateRepository.deleteByExpiresAtBefore(Instant.now());
+        stateRepository.save(new GoogleOAuthStateEntity(state, userId,
+                Instant.now().plusSeconds(stateTtlSeconds)));
 
         return UriComponentsBuilder
                 .fromUriString("https://accounts.google.com/o/oauth2/v2/auth")
@@ -68,6 +78,7 @@ public class GoogleOAuthService {
                 .queryParam("response_type", "code")
                 .queryParam("scope", scope)
                 .queryParam("access_type", "offline")
+                .queryParam("prompt", "consent")
                 .queryParam("include_granted_scopes", "true")
                 .queryParam("state", state)
                 .build()
@@ -75,12 +86,23 @@ public class GoogleOAuthService {
                 .toUriString();
     }
 
-    public void completeAuthorization(String code, String state) {
-        UUID userId = authorizationStates.remove(state);
+    public void cancelAuthorization(String state) {
+        if (state != null && !state.isBlank()) {
+            stateService.consume(state);
+        }
+    }
 
-        if (userId == null) {
+    @Transactional
+    public void completeAuthorization(String code, String state) {
+        if (code == null || code.isBlank() || state == null || state.isBlank()) {
             throw new IllegalArgumentException("Invalid or expired OAuth state");
         }
+        // The state is consumed in a separate committed transaction, even if it is expired.
+        GoogleOAuthStateService.Consumption consumption = stateService.consume(state);
+        if (!consumption.valid()) {
+            throw new IllegalArgumentException("Invalid or expired OAuth state");
+        }
+        UUID userId = consumption.userId();
 
         GoogleTokenResponse tokens =
                 googleOAuthClient.exchangeCodeForTokens(code);
@@ -118,9 +140,11 @@ public class GoogleOAuthService {
         credentialRepository.save(credential);
     }
 
+    @Transactional(noRollbackFor = GoogleAuthorizationExpiredException.class)
     public String getValidAccessToken(UUID userId) {
+        // Serialize refreshes for one user so concurrent API calls do not race on a rotating refresh token.
         GoogleOAuthCredentialEntity credential =
-                credentialRepository.findByUserId(userId)
+                credentialRepository.findByUserIdForUpdate(userId)
                         .orElseThrow(() -> new IllegalStateException(
                                 "Google Calendar is not connected"
                         ));
@@ -155,7 +179,7 @@ public class GoogleOAuthService {
             if (responseBody.contains("invalid_grant")) {
                 credentialRepository.deleteByUserId(userId);
 
-                throw new IllegalStateException(
+                throw new GoogleAuthorizationExpiredException(
                         "Google authorization has expired. Please reconnect your calendar."
                 );
             }
@@ -194,8 +218,17 @@ public class GoogleOAuthService {
         return tokens.accessToken();
     }
 
+    /** Local readiness check: credentials are present and either the access token is current or refresh is possible. */
+    @Transactional(readOnly = true)
     public boolean isConnected(UUID userId) {
-        return credentialRepository.findByUserId(userId).isPresent();
+        return credentialRepository.findByUserId(userId)
+                .filter(credential -> credential.getAccessToken() != null
+                        && !credential.getAccessToken().isBlank())
+                .filter(credential -> credential.getExpiresAt() != null
+                        && credential.getExpiresAt().isAfter(Instant.now())
+                        || credential.getRefreshToken() != null
+                        && !credential.getRefreshToken().isBlank())
+                .isPresent();
     }
 
     @Transactional
@@ -208,19 +241,16 @@ public class GoogleOAuthService {
             return;
         }
 
-        String token = credential.getRefreshToken();
-
-        if (token != null && !token.isBlank()) {
-            token = tokenEncryptor.decrypt(token);
-        } else {
-            token = tokenEncryptor.decrypt(credential.getAccessToken());
-        }
-
         try {
+            String encryptedToken = credential.getRefreshToken();
+            if (encryptedToken == null || encryptedToken.isBlank()) {
+                encryptedToken = credential.getAccessToken();
+            }
+            String token = tokenEncryptor.decrypt(encryptedToken);
             googleOAuthClient.revokeToken(token);
         } catch (Exception e) {
-            // Ошибка отзыва не должна мешать локальному отключению.
-            // Не записываем токены в логи.
+            // A remote revoke/decryption failure must not prevent local disconnection.
+            // Never log credentials or token response bodies.
         } finally {
             credentialRepository.deleteByUserId(userId);
         }
