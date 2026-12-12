@@ -5,6 +5,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import io.swagger.v3.oas.annotations.Operation;
+
+import java.util.Map;
 import org.springframework.web.bind.annotation.*;
 
 import ru.feelo.calendar_integration_service.application.GoogleOAuthService;
@@ -24,10 +27,20 @@ public class GoogleOAuthController {
         this.googleOAuthService = googleOAuthService;
     }
 
-    @GetMapping("/start")
-    public ResponseEntity<Void> startAuthorization(@RequestParam UUID userId) {
+    /**
+     * Returns the Google authorization URL instead of issuing an HTTP redirect.
+     * This makes the endpoint callable from Swagger UI (Fetch), which cannot
+     * read a cross-origin redirect to Google's OAuth page because of browser CORS.
+     */
+    @Operation(summary = "Start Google OAuth authorization",
+            description = "Returns the Google authorization URL. Open the returned authorizationUrl in a browser to continue OAuth.")
+    @GetMapping(value = "/start", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<Map<String, String>> startAuthorization(@RequestParam UUID userId) {
         String authorizationUrl = googleOAuthService.generateAuthorizationUrl(userId);
-        return ResponseEntity.status(302).header(HttpHeaders.LOCATION, authorizationUrl).build();
+        return ResponseEntity.ok(Map.of(
+                "authorizationUrl", authorizationUrl,
+                "message", "Open authorizationUrl in your browser to connect Google Calendar"
+        ));
     }
 
     @GetMapping("/authorization-url")

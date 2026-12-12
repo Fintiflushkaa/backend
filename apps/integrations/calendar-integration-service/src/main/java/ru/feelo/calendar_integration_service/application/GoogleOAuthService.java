@@ -58,6 +58,7 @@ public class GoogleOAuthService {
         this.stateService = stateService;
     }
 
+    @Transactional
     public String generateAuthorizationUrl(UUID userId) {
         byte[] randomBytes = new byte[32];
         secureRandom.nextBytes(randomBytes);

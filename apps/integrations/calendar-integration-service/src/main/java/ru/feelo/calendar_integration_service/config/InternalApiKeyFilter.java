@@ -23,6 +23,12 @@ public class InternalApiKeyFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
+        // CORS preflight requests never contain the custom API-key header.
+        // They must reach Spring's CORS handler before the API-key check.
+        if ("OPTIONS".equalsIgnoreCase(request.getMethod())) {
+            return true;
+        }
+
         String path = request.getRequestURI();
         return path.equals("/api/oauth/google/callback")
                 || !(path.startsWith("/api/oauth/google/") || path.startsWith("/api/google/"));
