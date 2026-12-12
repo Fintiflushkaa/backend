@@ -14,8 +14,10 @@ import java.time.Instant;
 public class GoogleCalendarClient {
 
     private final RestClient restClient;
+    private final GoogleApiRetry retry;
 
-    public GoogleCalendarClient() {
+    public GoogleCalendarClient(GoogleApiRetry retry) {
+        this.retry = retry;
         this.restClient = RestClient.builder()
                 .baseUrl("https://www.googleapis.com/calendar/v3")
                 .build();
@@ -30,7 +32,7 @@ public class GoogleCalendarClient {
             throw new IllegalArgumentException("Invalid event time range");
         }
 
-        return restClient.get()
+        return retry.execute(() -> restClient.get()
                 .uri(uriBuilder -> uriBuilder
                         .path("/calendars/primary/events")
                         .queryParam("timeMin", timeMin.toString())
@@ -41,7 +43,7 @@ public class GoogleCalendarClient {
                         .build())
                 .headers(headers -> headers.setBearerAuth(accessToken))
                 .retrieve()
-                .body(GoogleCalendarEventsResponse.class);
+                .body(GoogleCalendarEventsResponse.class));
     }
     public GoogleCalendarEvent createEvent(
             String accessToken,
@@ -60,22 +62,22 @@ public class GoogleCalendarClient {
             String eventId,
             GoogleCalendarEventRequest event
     ) {
-        return restClient.put()
+        return retry.execute(() -> restClient.put()
                 .uri("/calendars/primary/events/{eventId}", eventId)
                 .contentType(MediaType.APPLICATION_JSON)
                 .headers(headers -> headers.setBearerAuth(accessToken))
                 .body(event)
                 .retrieve()
-                .body(GoogleCalendarEvent.class);
+                .body(GoogleCalendarEvent.class));
     }
     public void deleteEvent(
             String accessToken,
             String eventId
     ) {
-        restClient.delete()
+        retry.executeVoid(() -> restClient.delete()
                 .uri("/calendars/primary/events/{eventId}", eventId)
                 .headers(headers -> headers.setBearerAuth(accessToken))
                 .retrieve()
-                .toBodilessEntity();
+                .toBodilessEntity());
     }
 }

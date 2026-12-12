@@ -12,15 +12,16 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.PathVariable;
-
 import ru.feelo.calendar_integration_service.dto.GoogleCalendarEvent;
 import ru.feelo.calendar_integration_service.dto.GoogleCalendarEventRequest;
 import ru.feelo.calendar_integration_service.application.GoogleCalendarEventService;
 import ru.feelo.calendar_integration_service.dto.GoogleCalendarEventsResponse;
+import ru.feelo.calendar_integration_service.dto.TaskCalendarEventLinkResponse;
 
+import jakarta.validation.Valid;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.NoSuchElementException;
 
 @RestController
 @RequestMapping("/api/google/calendar")
@@ -50,7 +51,7 @@ public class GoogleCalendarEventController {
     @ResponseStatus(HttpStatus.CREATED)
     public GoogleCalendarEvent createEvent(
             @RequestParam UUID userId,
-            @RequestBody GoogleCalendarEventRequest event
+            @Valid @RequestBody GoogleCalendarEventRequest event
     ) {
         return eventService.createEvent(userId, event);
     }
@@ -58,7 +59,7 @@ public class GoogleCalendarEventController {
     public GoogleCalendarEvent updateEvent(
             @RequestParam UUID userId,
             @PathVariable String eventId,
-            @RequestBody GoogleCalendarEventRequest event
+            @Valid @RequestBody GoogleCalendarEventRequest event
     ) {
         return eventService.updateEvent(
                 userId,
@@ -75,4 +76,38 @@ public class GoogleCalendarEventController {
 
         return ResponseEntity.noContent().build();
     }
+    /** Creates or updates the Google Calendar event associated with a FEELO task. */
+    @PostMapping("/tasks/{taskId}/event")
+    public TaskCalendarEventLinkResponse createOrUpdateTaskEvent(
+            @RequestParam UUID userId,
+            @PathVariable UUID taskId,
+            @Valid @RequestBody GoogleCalendarEventRequest event
+    ) {
+        return eventService.createOrUpdateTaskEvent(userId, taskId, event);
+    }
+
+    @GetMapping("/tasks/{taskId}/event")
+    public ResponseEntity<TaskCalendarEventLinkResponse> getTaskEventLink(
+            @RequestParam UUID userId, @PathVariable UUID taskId
+    ) {
+        try {
+            return ResponseEntity.ok(eventService.getTaskEventLink(userId, taskId));
+        } catch (NoSuchElementException ex) {
+            return ResponseEntity.notFound().build();
+        }
+    }
+
+    @DeleteMapping("/tasks/{taskId}/event")
+    public ResponseEntity<Void> deleteTaskEvent(
+            @RequestParam UUID userId, @PathVariable UUID taskId
+    ) {
+        try {
+            eventService.deleteTaskEvent(userId, taskId);
+            return ResponseEntity.noContent().build();
+        } catch (NoSuchElementException ex) {
+            // Deleting an absent link is idempotent for the core API.
+            return ResponseEntity.noContent().build();
+        }
+    }
+
 }

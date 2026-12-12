@@ -72,6 +72,9 @@ public class GoogleTokenEncryptor {
         try {
             byte[] data = Base64.getDecoder().decode(value);
 
+            if (data.length <= IV_LENGTH) {
+                throw new IllegalArgumentException("Encrypted token payload is truncated");
+            }
             byte[] iv = new byte[IV_LENGTH];
             System.arraycopy(data, 0, iv, 0, IV_LENGTH);
 
