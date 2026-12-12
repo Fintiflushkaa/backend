@@ -102,6 +102,8 @@ builder.Services.AddScoped<IPasswordHasher<string>, PasswordHasher<string>>();
 builder.Services.AddScoped<ApiMapper>();
 builder.Services.AddScoped<ISurveyService, SurveyService>();
 builder.Services.AddScoped<ITaskService, TaskService>();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddScoped<IStatisticsService, StatisticsService>();
 builder.Services.AddScoped<ICircadianService, CircadianService>();
 builder.Services.AddScoped<IUserService, UserService>();
 builder.Services.AddScoped<IPlannerService, DayPlannerService>();

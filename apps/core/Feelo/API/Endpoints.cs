@@ -7,6 +7,7 @@ using API.Mappings;
 using App.Commands;
 using App.Interfaces;
 using App.Synchronization;
+using App.Statistics;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -16,6 +17,20 @@ public static class Endpoints
 {
     public static void MapEndpoints(this WebApplication app)
     {
+        app.MapGet("/statistics", [Authorize] async (HttpContext context,
+                IStatisticsService statisticsService,
+                [FromQuery] StatisticsPeriod period = StatisticsPeriod.Day) =>
+            {
+                if (!Guid.TryParse(context.User.FindFirst(ClaimTypes.PrimarySid)?.Value, out var userId))
+                    return Results.Unauthorized();
+
+                var result = await statisticsService.GetStatistics(userId, period);
+                return result.IsSuccess ? Results.Ok(result.Value) : Results.BadRequest(result.Errors);
+            })
+            .Produces<StatisticsResponse>()
+            .Produces(StatusCodes.Status400BadRequest)
+            .Produces(StatusCodes.Status401Unauthorized);
+
         app.MapPost("/auth/register", async (UserDto newUser, IAuthService authService, ApiMapper mapper) =>
             {
                 var command = mapper.Map(newUser);
