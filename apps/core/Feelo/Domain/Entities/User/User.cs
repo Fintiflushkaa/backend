@@ -26,6 +26,11 @@ public sealed record User
         this.PasswordHash = passwordHash;
     }
 
+    public void UpdateProfile(string? name)
+    {
+        Name = name ?? Name;
+    }
+
     public void ApplySurveyAnswers(
         RhythmPreferences preferences,
         SleepProfile sleepProfile)

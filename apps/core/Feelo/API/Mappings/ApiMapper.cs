@@ -15,6 +15,8 @@ public partial class ApiMapper
 {
     public partial RegisterCommand Map(UserDto dto);
     public partial SubmitSurveyCommand Map(SurveyAnswerDto dto, Guid userId);
+    public UpdateProfileCommand Map(UpdateProfileDto dto, Guid userId) =>
+        new(userId, dto.Name, dto.Survey is { } survey ? Map(survey, userId) : null);
     [MapperIgnoreSource(nameof(TaskDto.OwnerId))]
     [MapperIgnoreSource(nameof(TaskDto.Created))]
     [MapperIgnoreSource(nameof(TaskDto.Updated))]

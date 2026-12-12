@@ -200,5 +200,37 @@ public static class Endpoints
         .Produces(StatusCodes.Status401Unauthorized)
         .Produces(StatusCodes.Status400BadRequest)
         .Produces<ProfileDto>();
+        app.MapPut("/profile", [Authorize] async (HttpContext context,
+                UpdateProfileDto request,
+                IUserService userService,
+                ApiMapper mapper) =>
+        {
+            var userId = context.User.FindFirst(ClaimTypes.PrimarySid)?.Value;
+            if (!Guid.TryParse(userId, out var id))
+                return Results.Unauthorized();
+
+            var result = await userService.UpdateProfile(mapper.Map(request, id));
+            if (result.IsFailed)
+                return Results.BadRequest(result.Errors);
+            return Results.Ok(mapper.Map(result.Value));
+        })
+        .Produces(StatusCodes.Status401Unauthorized)
+        .Produces(StatusCodes.Status400BadRequest)
+        .Produces<ProfileDto>();
+        app.MapDelete("/profile", [Authorize] async (HttpContext context,
+                IUserService userService) =>
+        {
+            var userId = context.User.FindFirst(ClaimTypes.PrimarySid)?.Value;
+            if (!Guid.TryParse(userId, out var id))
+                return Results.Unauthorized();
+
+            var result = await userService.DeleteProfile(new DeleteProfileCommand(id));
+            if (result.IsFailed)
+                return Results.BadRequest(result.Errors);
+            return Results.Ok();
+        })
+        .Produces(StatusCodes.Status401Unauthorized)
+        .Produces(StatusCodes.Status400BadRequest)
+        .Produces(StatusCodes.Status200OK);
     }
 }
