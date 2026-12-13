@@ -1,21 +1,21 @@
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
-WORKDIR /src
+WORKDIR /repo/apps/core/Feelo
 
-COPY *.sln ./
-COPY API/*.csproj ./API/
-COPY App/*.csproj ./App/
-COPY Infrastructure/*.csproj ./Infrastructure/
-COPY Domain/*.csproj ./Domain/
+COPY contracts /repo/contracts
+COPY apps/core/Feelo/API/*.csproj ./API/
+COPY apps/core/Feelo/App/*.csproj ./App/
+COPY apps/core/Feelo/Infrastructure/*.csproj ./Infrastructure/
+COPY apps/core/Feelo/Domain/*.csproj ./Domain/
 
 RUN dotnet restore API/API.csproj
 
-COPY API/. ./API/
-COPY App/. ./App/
-COPY Infrastructure/. ./Infrastructure/
-COPY Domain/. ./Domain/
+COPY apps/core/Feelo/API/. ./API/
+COPY apps/core/Feelo/App/. ./App/
+COPY apps/core/Feelo/Infrastructure/. ./Infrastructure/
+COPY apps/core/Feelo/Domain/. ./Domain/
 
-WORKDIR /src/API
-RUN dotnet publish -c Debug -o /app/publish
+WORKDIR /repo/apps/core/Feelo/API
+RUN dotnet publish -c Release -o /app/publish
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app

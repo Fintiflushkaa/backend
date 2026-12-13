@@ -1,0 +1,29 @@
+syntax = "proto3";
+package feelo.calendar.v1;
+option csharp_namespace = "Feelo.Calendar.V1";
+option java_package = "ru.feelo.calendar_integration_service.grpc.generated";
+option java_multiple_files = true;
+
+service CalendarIntegration {
+  rpc StartGoogleAuthorization (UserRequest) returns (AuthorizationResponse);
+  rpc GetGoogleConnection (UserRequest) returns (ConnectionResponse);
+  rpc DisconnectGoogle (UserRequest) returns (Empty);
+  rpc UpsertTask (UpsertTaskRequest) returns (UpsertTaskResponse);
+}
+message Empty {}
+message UserRequest { string user_id = 1; }
+message AuthorizationResponse { string authorization_url = 1; }
+message ConnectionResponse { bool connected = 1; }
+// Times are ISO-8601 timestamps with an explicit UTC offset.
+message UpsertTaskRequest {
+  string user_id = 1;
+  string task_id = 2;
+  string summary = 3;
+  string description = 4;
+  string start = 5;
+  string end = 6;
+}
+message UpsertTaskResponse {
+  bool connected = 1;
+  string google_event_id = 2;
+}

@@ -1,0 +1,11 @@
+**/bin
+**/obj
+**/target
+.git
+artifacts
+**/.env
+**/.env.*
+secrets
+**/secrets
+**/*.user
+**/.idea

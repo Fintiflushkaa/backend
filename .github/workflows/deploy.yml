@@ -1,4 +1,4 @@
-name: Deploy Core
+name: Deploy Core and Integrations
 
 on:
   push:
@@ -9,8 +9,12 @@ permissions:
   contents: read
   packages: write
 
+concurrency:
+  group: deploy-main
+  cancel-in-progress: false
+
 jobs:
-  test:
+  test-core:
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -20,8 +24,25 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - run: dotnet test ./apps/core/Feelo/Tests/Tests.csproj
+
+  test-integrations:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: apps/integrations/calendar-integration-service/pom.xml
+      - name: Test integrations
+        working-directory: apps/integrations/calendar-integration-service
+        run: bash ./mvnw -B -ntp verify
+
   deploy:
-    needs: test
+    needs: [test-core, test-integrations]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -34,21 +55,54 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push image
+      - name: Build and push core image
         uses: docker/build-push-action@v7
         with:
-          context: ./apps/core/Feelo
+          context: .
           file: ./apps/core/Feelo/Dockerfile
           push: true
-          tags: ghcr.io/fintiflushkaa/feelo-core:latest
+          tags: |
+            ghcr.io/fintiflushkaa/feelo-core:latest
+            ghcr.io/fintiflushkaa/feelo-core:${{ github.sha }}
 
-      - name: Deploy to server
-        uses: appleboy/ssh-action@v0.1.5
+      - name: Build and push integrations image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ./apps/integrations/calendar-integration-service/Dockerfile
+          push: true
+          tags: |
+            ghcr.io/fintiflushkaa/feelo-integrations:latest
+            ghcr.io/fintiflushkaa/feelo-integrations:${{ github.sha }}
+
+      - name: Upload Compose to server
+        uses: appleboy/scp-action@v1
         with:
           host: 37.230.115.85
           username: root
           key: ${{ secrets.FEELO_GITHUB_ACTIONS }}
+          source: compose.yaml
+          target: /opt/feelo
+
+      - name: Deploy to server
+        uses: appleboy/ssh-action@v0.1.5
+        env:
+          GHCR_USERNAME: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          host: 37.230.115.85
+          username: root
+          key: ${{ secrets.FEELO_GITHUB_ACTIONS }}
+          envs: GHCR_USERNAME,GHCR_TOKEN
           script: |
+            set -eu
             cd /opt/feelo
-            docker compose pull core
-            docker compose up -d
+            test -f .env || { echo 'Missing /opt/feelo/.env'; exit 1; }
+            export CORE_IMAGE=ghcr.io/fintiflushkaa/feelo-core:${{ github.sha }}
+            export INTEGRATIONS_IMAGE=ghcr.io/fintiflushkaa/feelo-integrations:${{ github.sha }}
+            export DOCKER_CONFIG=$(mktemp -d)
+            trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+            printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USERNAME" --password-stdin
+            docker compose -p feelo -f compose.yaml config --quiet
+            docker compose -p feelo -f compose.yaml pull core integrations postgres
+            docker compose -p feelo -f compose.yaml up -d --no-build

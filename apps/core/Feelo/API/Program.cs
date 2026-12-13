@@ -6,6 +6,7 @@ using API.Mappings;
 using App.Interfaces;
 using Infrastructure;
 using Infrastructure.Services;
+using Infrastructure.Calendar;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -13,6 +14,12 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddOptions<CalendarOptions>().Bind(builder.Configuration.GetSection("Calendar"))
+    .Validate(o => o.InternalApiKey.Length >= 32, "Calendar internal API key must have at least 32 characters")
+    .Validate(o => o.TimeoutSeconds > 0, "Calendar timeout must be positive")
+    .ValidateOnStart();
+builder.Services.AddSingleton<CalendarClient>();
+builder.Services.AddHostedService<CalendarSyncWorker>();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
@@ -123,5 +130,6 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+app.MapCalendarEndpoints();
 app.MapEndpoints();
 app.Run();

@@ -33,6 +33,9 @@ ScaffoldingReadMe.txt
 
 # dotenv environment variables file
 .env
+.env.*
+!.env.example
+secrets/
 
 # Others
 ~$*
