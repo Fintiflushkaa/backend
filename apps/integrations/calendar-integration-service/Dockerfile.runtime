@@ -1,0 +1,7 @@
+# CI passes the JAR already built and tested by the test-integrations job.
+# No Maven downloads or compilation are performed while packaging this image.
+FROM eclipse-temurin:21-jre
+WORKDIR /app
+COPY calendar-integration-service-0.0.1-SNAPSHOT.jar app.jar
+EXPOSE 8081 9090
+ENTRYPOINT ["java", "-jar", "/app/app.jar"]
